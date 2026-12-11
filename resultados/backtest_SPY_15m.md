@@ -1,6 +1,6 @@
 # Backtest SPY - barras de 15 minutos
 
-Periodo: 2026-09-18 a 2026-12-11 (84 dias, 1546 barras)
+Periodo: 2026-09-18 a 2026-12-11 (84 dias, 1547 barras)
 Estrategia: EMA 20/50, banda 0,10%, stop-loss 2,00%
 Costes: 1,0 bps + slippage 2,0 bps por orden
 
@@ -8,10 +8,10 @@ Costes: 1,0 bps + slippage 2,0 bps por orden
 
 | | Estrategia | Comprar y mantener |
 |---|---:|---:|
-| Retorno total | -9,97% | -7,09% |
+| Retorno total | -9,97% | -7,14% |
 | Peor caida | -11,17% | -11,70% |
-| Sharpe | -4,18 | -1,63 |
-| Tiempo invertido | 40,88% | 100,00% |
+| Sharpe | -4,18 | -1,64 |
+| Tiempo invertido | 40,85% | 100,00% |
 
 ## Operaciones
 
@@ -25,7 +25,7 @@ Costes: 1,0 bps + slippage 2,0 bps por orden
 | | Estrategia | Comprar y mantener |
 |---|---:|---:|
 | Primera mitad | -3,86% | +0,85% |
-| Segunda mitad | -6,35% | -7,87% |
+| Segunda mitad | -6,35% | -7,92% |
 
 ## Pruebas superadas: 1 de 5
 
