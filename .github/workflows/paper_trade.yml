@@ -9,6 +9,10 @@ on:
         description: "Enviar mensaje de prueba a Telegram"
         required: false
         default: "false"
+      prueba_rapida:
+        description: "Prueba rapida: ultimos 12 meses + resumen por Telegram"
+        required: false
+        default: "false"
 
 permissions:
   contents: write
@@ -23,17 +27,30 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+
+      - name: Instalar Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r requirements.txt
+
+      - name: Instalar librerias
+        run: pip install -r requirements.txt
+
       - name: Probar Telegram
         if: ${{ github.event.inputs.test_telegram == 'true' }}
         run: python notify.py --test
+
+      - name: Prueba rapida (opcional)
+        if: ${{ github.event.inputs.prueba_rapida == 'true' }}
+        run: python prueba_rapida.py --months 12 --telegram
+
       - name: Ejecutar el bot
+        if: ${{ github.event.inputs.prueba_rapida != 'true' }}
         run: python paper_trader.py
-      - name: Guardar el estado
+
+      - name: Guardar el estado en el repositorio
         run: |
           git config user.name "paper-bot"
           git config user.email "paper-bot@users.noreply.github.com"
