@@ -93,16 +93,16 @@ def equity_history(starting_hint):
                 for t, e in zip(ts, eq) if e is not None]
         if len(rows) >= 2:
             df = pd.DataFrame(rows, columns=["t", "equity"])
-            return df, fnum(h.get("base_value"), None) or starting_hint
+            return df, fnum(h.get("base_value"), None) or starting_hint, False
     except Exception as exc:
         print(f"(historial de Alpaca no disponible: {exc})")
     try:
         d = pd.read_csv(bot.PORTFOLIO_FILE)
         d["t"] = pd.to_datetime(d["vela"], utc=True, errors="coerce").dt.tz_convert(CO)
         d = d.dropna(subset=["t"])[["t", "equity"]].astype({"equity": float})
-        return d, starting_hint
+        return d, starting_hint, True   # el CSV del bot ya viene en escala simulada
     except Exception:
-        return pd.DataFrame(columns=["t", "equity"]), starting_hint
+        return pd.DataFrame(columns=["t", "equity"]), starting_hint, False
 
 
 def todays_fills(symbol: str):
@@ -221,14 +221,24 @@ def build_chart(symbol, hist, start_cash, df, sig) -> bytes:
 # Texto
 # ---------------------------------------------------------------------------
 def build_caption(symbol, account, position, start_cash, fills, sig, state) -> str:
-    equity = fnum(account.get("equity"))
-    cash = fnum(account.get("cash"))
-    last_eq = fnum(account.get("last_equity"))
+    real_eq = fnum(account.get("equity"))
+    last_real = fnum(account.get("last_equity"))
+    vc = state.get("virtual_capital")
+    real_start = fnum(state.get("starting_cash"), real_eq)
+    qty = fnum(position.get("qty")) if position else 0.0
+    mv = fnum(position.get("market_value")) if position else 0.0
+    if vc:   # capital simulado (ej. 100.000 COP): cartera = capital + ganancia real del bot
+        equity = vc + (real_eq - real_start)
+        last_eq = vc + (last_real - real_start) if last_real > 0 else 0.0
+        start_cash = vc
+        cash = max(equity - mv, 0.0)
+    else:
+        equity, last_eq = real_eq, last_real
+        cash = fnum(account.get("cash"))
     total = equity - start_cash
     total_pct = total / start_cash if start_cash else 0.0
     day = equity - last_eq if last_eq > 0 else 0.0
     day_pct = day / last_eq if last_eq > 0 else 0.0
-    qty = fnum(position.get("qty")) if position else 0.0
 
     now_co = datetime.now(CO)
     L = [f"📊 {symbol} · Alpaca paper",
@@ -239,7 +249,9 @@ def build_caption(symbol, account, position, start_cash, fills, sig, state) -> s
          f"📉 Hoy: {smoney(day)} ({spct(day_pct)})"]
     rate, _src = bot.get_usd_cop()
     if rate:
-        L.append(f"🇨🇴 En pesos: {bot.cop(equity * rate)}")
+        L.append(f"🇨🇴 En pesos: {bot.cop(equity * rate)} "
+                 f"(total {'+' if total >= 0 else '-'}{bot.cop(abs(total) * rate)}, "
+                 f"hoy {'+' if day >= 0 else '-'}{bot.cop(abs(day) * rate)})")
 
     L += ["", f"Estado: {'INVERTIDO' if qty > 0 else 'EN EFECTIVO'}"]
     if sig is not None:
@@ -248,7 +260,6 @@ def build_caption(symbol, account, position, start_cash, fills, sig, state) -> s
                  f"EMA {bot.CFG['slow']} {money(es)}")
 
     if position and qty > 0:
-        mv = fnum(position.get("market_value"))
         share = mv / equity if equity else 0.0
         L += ["", f"📌 Invertido en: {symbol} (ETF del S&P 500)",
               f"{es_number(qty, 4)} acciones = {money(mv)} ({share * 100:.0f}% de la cartera)",
@@ -293,8 +304,13 @@ def main() -> int:
     account = bot.api("GET", "/v2/account")
     position = bot.get_position(symbol)
     equity = fnum(account.get("equity"))
-    hist, base = equity_history(state.get("starting_cash"))
+    hist, base, hist_is_virtual = equity_history(state.get("starting_cash"))
     start_cash = fnum(state.get("starting_cash") or base or equity, equity)
+    vc = state.get("virtual_capital")
+    if vc:                        # grafica en la escala del capital simulado
+        if len(hist) and not hist_is_virtual:
+            hist = hist.assign(equity=hist["equity"].astype(float) - start_cash + vc)
+        start_cash = vc
 
     fills = todays_fills(symbol)
     df, sig = price_and_signal(symbol)
