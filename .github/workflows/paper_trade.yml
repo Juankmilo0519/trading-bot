@@ -1,29 +1,44 @@
-name: Paper trading diario
+name: Paper intradia (cada hora)
 
 on:
   schedule:
-    - cron: "30 22 * * 1-5"
+    # Minuto 35 de cada hora, 14:00-21:00 UTC, lunes a viernes.
+    - cron: "35 14-21 * * 1-5"
   workflow_dispatch:
     inputs:
-      test_telegram:
-        description: "Enviar mensaje de prueba a Telegram"
+      dry_run:
+        description: "true = solo calcular y mostrar, sin enviar ordenes"
         required: false
         default: "false"
-      prueba_rapida:
-        description: "Prueba rapida: ultimos 12 meses + resumen por Telegram"
+      test_trade:
+        description: "true = operacion de PRUEBA: compra 100 USD de SPY y la vende enseguida (paper)"
         required: false
         default: "false"
 
 permissions:
   contents: write
 
+concurrency:
+  group: paper-intradia
+  cancel-in-progress: false
+
 jobs:
   trade:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     env:
       ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
       ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
       ALPACA_SYMBOL: SPY
+      TIMEFRAME: 1h
+      FAST: "20"
+      SLOW: "50"
+      BAND: "0.001"
+      STOP_LOSS: "0.02"
+      MAX_TRADES_PER_DAY: "4"
+      DRY_RUN: ${{ inputs.dry_run }}
+      TEST_TRADE: ${{ inputs.test_trade }}
+      USD_COP_RATE: ${{ vars.USD_COP_RATE }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
@@ -38,26 +53,18 @@ jobs:
       - name: Instalar librerias
         run: pip install -r requirements.txt
 
-      - name: Probar Telegram
-        if: ${{ github.event.inputs.test_telegram == 'true' }}
-        run: python notify.py --test
-
-      - name: Prueba rapida (opcional)
-        if: ${{ github.event.inputs.prueba_rapida == 'true' }}
-        run: python prueba_rapida.py --months 12 --telegram
-
       - name: Ejecutar el bot
-        if: ${{ github.event.inputs.prueba_rapida != 'true' }}
-        run: python paper_trader.py
+        run: python intraday_trader.py
 
-      - name: Guardar el estado en el repositorio
+      - name: Guardar estado en el repositorio
         run: |
-          git config user.name "paper-bot"
-          git config user.email "paper-bot@users.noreply.github.com"
-          git add -A
+          git config user.name "intradia-bot"
+          git config user.email "intradia-bot@users.noreply.github.com"
+          git add datos panel_intradia.html 2>/dev/null || true
           if git diff --staged --quiet; then
-            echo "Sin cambios hoy."
+            echo "Sin cambios."
           else
-            git commit -m "Paper trading $(date -u +%Y-%m-%d)"
+            git commit -m "Paper intradia $(date -u +%Y-%m-%d_%H:%M)"
+            git pull --rebase
             git push
           fi
