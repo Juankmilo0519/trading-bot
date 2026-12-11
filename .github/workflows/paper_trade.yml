@@ -17,8 +17,13 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
-      - run: python paper_trader.py
-      - name: Guardar el estado en el repositorio
+      - name: Ejecutar el bot
+        env:
+          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+          ALPACA_SYMBOL: SPY
+        run: python paper_trader.py
+      - name: Guardar el estado
         run: |
           git config user.name "paper-bot"
           git config user.email "paper-bot@users.noreply.github.com"
@@ -29,4 +34,3 @@ jobs:
             git commit -m "Paper trading $(date -u +%Y-%m-%d)"
             git push
           fi
-          
