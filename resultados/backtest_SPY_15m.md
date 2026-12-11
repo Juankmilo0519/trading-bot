@@ -8,9 +8,9 @@ Costes: 1,0 bps + slippage 2,0 bps por orden
 
 | | Estrategia | Comprar y mantener |
 |---|---:|---:|
-| Retorno total | -9,97% | -7,14% |
+| Retorno total | -9,97% | -7,24% |
 | Peor caida | -11,17% | -11,70% |
-| Sharpe | -4,18 | -1,64 |
+| Sharpe | -4,18 | -1,67 |
 | Tiempo invertido | 40,85% | 100,00% |
 
 ## Operaciones
@@ -25,7 +25,7 @@ Costes: 1,0 bps + slippage 2,0 bps por orden
 | | Estrategia | Comprar y mantener |
 |---|---:|---:|
 | Primera mitad | -3,86% | +0,85% |
-| Segunda mitad | -6,35% | -7,92% |
+| Segunda mitad | -6,35% | -8,02% |
 
 ## Pruebas superadas: 1 de 5
 
