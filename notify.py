@@ -83,6 +83,30 @@ def send_trade_alert(broker: str, symbol: str, action: str, price: float,
     return send_telegram("\n".join(lines))
 
 
+def send_photo(path, caption: str = "") -> bool:
+    """Envia una imagen (grafica) con texto debajo."""
+    token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+    chat_id = os.environ.get("TELEGRAM_CHAT_ID", "").strip()
+    if not token or not chat_id:
+        return False
+    base = os.environ.get("TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")
+    try:
+        with open(path, "rb") as f:
+            resp = requests.post(
+                f"{base}/bot{token}/sendPhoto",
+                data={"chat_id": chat_id, "caption": caption[:1000]},
+                files={"photo": f},
+                timeout=40,
+            )
+        if resp.status_code >= 400:
+            print(f"Telegram error {resp.status_code}: {resp.text[:200]}")
+            return False
+        return True
+    except Exception as exc:
+        print(f"Telegram no disponible: {exc}")
+        return False
+
+
 if __name__ == "__main__":
     if "--test" in sys.argv:
         if not telegram_configured():
