@@ -24,6 +24,11 @@ import requests
 
 import paper_trader as local
 
+try:  # avisos por Telegram (opcional)
+    import notify
+except Exception:  # si falta notify.py, el bot sigue funcionando
+    notify = None
+
 HERE = Path(__file__).parent
 ALPACA_STATE = HERE / "alpaca_state.json"
 ALPACA_PORTFOLIO = HERE / "alpaca_portfolio.csv"
@@ -211,6 +216,17 @@ def main() -> None:
     })
 
     local.write_dashboard(state, symbol, local.SMA_WINDOW, starting_cash, price, sma_now, signal)
+
+    if notify is not None and order is not None:
+        side = order.get("side", "")
+        action_txt = "COMPRA" if side == "buy" else "VENTA"
+        sent = notify.send_trade_alert(
+            "Alpaca paper", symbol, action_txt, price, intended_amount,
+            intended_shares, equity_now, starting_cash, last_date,
+            note="Orden enviada. Si el mercado esta cerrado, se ejecutara en la proxima apertura.",
+        )
+        if sent:
+            print("Aviso de Telegram enviado.")
 
     # 5) Resumen legible
     print("\n===== ALPACA PAPER =====")

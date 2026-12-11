@@ -29,6 +29,11 @@ from string import Template
 
 import pandas as pd
 
+try:  # avisos por Telegram (opcional)
+    import notify
+except Exception:  # si falta notify.py, el bot sigue funcionando
+    notify = None
+
 # --- Configuracion (puedes cambiarla aqui) ---------------------------------
 TICKER = "SPY"
 SMA_WINDOW = 200
@@ -362,6 +367,8 @@ def main() -> None:
         return
 
     action = "nada"
+    trade_amount = 0.0
+    trade_shares = 0.0
     if signal == 1 and state["shares"] == 0 and state["cash"] > 0:
         invest = state["cash"] * (1 - COST_RATE)
         shares = invest / price
@@ -371,6 +378,8 @@ def main() -> None:
             "precio": round(price, 4), "acciones": round(shares, 6),
             "importe": round(state["cash"], 2), "coste": round(cost, 2),
         })
+        trade_amount = state["cash"]
+        trade_shares = shares
         state["shares"] = shares
         state["cash"] = 0.0
         action = "COMPRA"
@@ -382,6 +391,8 @@ def main() -> None:
             "precio": round(price, 4), "acciones": round(state["shares"], 6),
             "importe": round(proceeds, 2), "coste": round(cost, 2),
         })
+        trade_amount = proceeds
+        trade_shares = state["shares"]
         state["cash"] = proceeds - cost
         state["shares"] = 0.0
         action = "VENTA"
@@ -397,6 +408,14 @@ def main() -> None:
         "acciones": round(state["shares"], 6), "efectivo": round(state["cash"], 2),
         "valor_cartera": round(value, 2),
     })
+
+    if notify is not None and action in ("COMPRA", "VENTA"):
+        sent = notify.send_trade_alert(
+            "Paper local", ticker, action, price, trade_amount, trade_shares,
+            value, starting_cash, last_date,
+        )
+        if sent:
+            print("Aviso de Telegram enviado.")
 
     print(f"\n===== PAPER TRADING {ticker} ({last_date}) =====")
     print(f"Precio cierre : {price:.2f}")
