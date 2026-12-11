@@ -11,7 +11,7 @@ on:
         required: false
         default: "false"
       test_trade:
-        description: "true = operacion de PRUEBA: compra 100 USD de SPY y la vende enseguida (paper)"
+        description: "true = operacion de PRUEBA: compra y vende enseguida una cantidad pequena (paper)"
         required: false
         default: "false"
 
@@ -39,6 +39,7 @@ jobs:
       DRY_RUN: ${{ inputs.dry_run }}
       TEST_TRADE: ${{ inputs.test_trade }}
       USD_COP_RATE: ${{ vars.USD_COP_RATE }}
+      CAPITAL_COP: "100000"
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       REPORT_FORCE: ${{ github.event_name == 'workflow_dispatch' }}
