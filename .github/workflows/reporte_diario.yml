@@ -57,6 +57,6 @@ jobs:
             echo "Sin cambios."
           else
             git commit -m "Backtest intradia $(date -u +%Y-%m-%d_%H:%M)"
-            git pull --rebase
+            git pull --rebase --autostash
             git push
           fi
