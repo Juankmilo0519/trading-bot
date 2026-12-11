@@ -41,6 +41,7 @@ jobs:
       USD_COP_RATE: ${{ vars.USD_COP_RATE }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      REPORT_FORCE: ${{ github.event_name == 'workflow_dispatch' }}
     steps:
       - name: Descargar el repositorio
         uses: actions/checkout@v4
@@ -55,6 +56,10 @@ jobs:
 
       - name: Ejecutar el bot
         run: python intraday_trader.py
+
+      - name: Enviar reporte a Telegram
+        continue-on-error: true
+        run: python reporte_intradia.py
 
       - name: Guardar estado en el repositorio
         run: |
