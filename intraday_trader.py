@@ -246,6 +246,19 @@ def get_usd_cop():
     return rate, src
 
 
+def virt_start(state: dict):
+    """Capital simulado (si defines CAPITAL_COP). Si no, el de la cuenta."""
+    return state.get("virtual_capital") or state.get("starting_cash")
+
+
+def virt_equity(real_equity: float, state: dict) -> float:
+    """Cartera simulada = capital simulado + ganancia/perdida real del bot."""
+    vc, sc = state.get("virtual_capital"), state.get("starting_cash")
+    if vc and sc:
+        return vc + (real_equity - sc)
+    return real_equity
+
+
 def cop_note(value_usd: float, start_usd) -> str:
     """Texto corto en pesos para Telegram (vacio si no hay tasa)."""
     rate, src = get_usd_cop()
@@ -274,7 +287,7 @@ def sparkline(values: list, w: int = 640, h: int = 150, pad: int = 12) -> str:
 
 
 def write_panel(state: dict, equity: float, price: float, qty: float, signal: dict, note: str) -> None:
-    start = state.get("starting_cash") or equity
+    start = virt_start(state) or equity
     rent = (equity / start - 1.0) if start else 0.0
     hist = pd.read_csv(PORTFOLIO_FILE) if PORTFOLIO_FILE.exists() else pd.DataFrame()
     vals = hist["equity"].astype(float).tolist()[-200:] if "equity" in hist.columns else []
@@ -320,6 +333,13 @@ def test_trade(symbol: str) -> int:
     Sirve para ver el flujo completo con Alpaca. NO usa la estrategia ni toca su estado."""
     amount = env_float("TEST_AMOUNT", 100.0)
     amount = max(1.0, min(amount, 1000.0))   # tope de seguridad: 1.000 USD
+    vc_test = load_state().get("virtual_capital")
+    cap_cop_t = env_float("CAPITAL_COP", 0.0)
+    if not vc_test and cap_cop_t > 0:
+        rate_t0, _s0 = get_usd_cop()
+        vc_test = cap_cop_t / rate_t0 if rate_t0 else 10.0
+    if vc_test:
+        amount = max(1.0, min(amount, vc_test * 0.5))   # no pasar del capital simulado
 
     position = get_position(symbol)
     if position and float(position["qty"]) > 0:
@@ -435,103 +455,4 @@ def main() -> int:
                if o.get("symbol") == symbol]
     if pending:
         print(f"Hay {len(pending)} orden(es) pendiente(s). No hago nada ahora; reviso en la proxima vela.")
-        return 0
-
-    if state.get("starting_cash") is None:
-        state["starting_cash"] = equity
-
-    # 3) Stop-loss con el precio REAL de entrada, y bloqueo posterior
-    if state.get("blocked") and trend == 0:
-        state["blocked"] = False
-    if qty > 0 and CFG["stop"]:
-        try:
-            plpc = float(position.get("unrealized_plpc") or 0.0)
-        except (TypeError, ValueError):
-            plpc = 0.0
-        if plpc <= -CFG["stop"]:
-            print(f"STOP-LOSS: la posicion va {plpc * 100:.2f}% (limite -{CFG['stop'] * 100:.1f}%).")
-            target = 0
-            state["blocked"] = True
-    if state.get("blocked"):
-        target = 0
-
-    # 4) Limite de operaciones por dia
-    today = datetime.now(ET).date().isoformat()
-    if state.get("trades_day") != today:
-        state["trades_day"], state["trades_today"] = today, 0
-
-    action, note, order = "ninguna", "sin cambios", None
-    want_buy = target == 1 and qty == 0
-    want_sell = target == 0 and qty > 0
-
-    if (want_buy or want_sell) and state["trades_today"] >= CFG["max_trades"]:
-        action, note = "ninguna", f"limite de {CFG['max_trades']} operaciones hoy alcanzado"
-        print(note)
-        want_buy = want_sell = False
-
-    if want_buy:
-        amount = round(min(cash, buying_power) * CFG["fraction"], 2)
-        if amount < 1.0:
-            note = "efectivo insuficiente"
-        else:
-            action = "COMPRA"
-            note = f"comprar por {money(amount)}"
-            if not dry:
-                order = api("POST", "/v2/orders", json={
-                    "symbol": symbol, "notional": f"{amount:.2f}", "side": "buy",
-                    "type": "market", "time_in_force": "day"})
-    elif want_sell:
-        action = "VENTA"
-        note = f"vender {qty:.6f} acciones (cerrar posicion)"
-        if not dry:
-            order = api("DELETE", f"/v2/positions/{symbol}")
-
-    print(f"Accion: {action} - {note}")
-    if dry:
-        print("(simulacro: no se envio ninguna orden ni se guardo nada)")
-        return 0
-
-    # 5) Confirmar ejecucion y registrar lo REAL
-    fill_price, filled_qty, status = price, 0.0, "sin orden"
-    if order and order.get("id"):
-        final = wait_fill(order["id"])
-        status = final.get("status", "desconocido")
-        try:
-            fill_price = float(final.get("filled_avg_price") or price)
-            filled_qty = float(final.get("filled_qty") or 0.0)
-        except (TypeError, ValueError):
-            pass
-        state["trades_today"] += 1
-        append_csv(TRADES_FILE, {
-            "hora": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M"),
-            "accion": action, "estado": status, "precio": round(fill_price, 4),
-            "acciones": round(filled_qty, 6), "vela": last_bar,
-        })
-        print(f"Orden {status}: {filled_qty:.6f} acciones a {fill_price:.2f}")
-
-    account = api("GET", "/v2/account")
-    position = get_position(symbol)
-    qty_now = float(position["qty"]) if position else 0.0
-    equity_now = float(account.get("equity", equity))
-
-    state["last_bar"] = last_bar
-    save_state(state)
-    append_csv(PORTFOLIO_FILE, {
-        "vela": last_bar, "precio": round(price, 4), "senal": "DENTRO" if target else "FUERA",
-        "acciones": round(qty_now, 6), "equity": round(equity_now, 2),
-    })
-    write_panel(state, equity_now, price, qty_now, {"position": target}, note)
-
-    if notify is not None and order is not None:
-        notify.send_trade_alert(
-            "Alpaca paper intradia", symbol, action, fill_price, fill_price * filled_qty,
-            filled_qty, equity_now, state["starting_cash"], last_bar[:16],
-            note=f"Estado de la orden: {status}" + cop_note(equity_now, state["starting_cash"]))
-    rate_c, _ = get_usd_cop()
-    print(f"Patrimonio: {money(equity_now)}" + (f" (~{cop(equity_now * rate_c)})" if rate_c else "")
-          + f" | acciones: {qty_now:.6f}")
-    return 0
-
-
-if __name__ == "__main__":
-    sys.exit(main())
+ 
