@@ -318,8 +318,18 @@ def main() -> int:
         )
 
     if args.telegram and notify is not None and tg_lines:
-        msg = f"Backtest intradia {ticker}" + (" (DEMO)" if args.demo else "") + "\n\n" + "\n".join(tg_lines)
-        print("Telegram:", "enviado" if notify.send_telegram(msg) else "no enviado")
+        suffix = "_demo" if args.demo else ""
+        for tf in tfs:
+            line = next((x for x in tg_lines if x.startswith(TIMEFRAMES[tf]["label"])), None)
+            if not line:
+                continue
+            p = line.split(" | ")
+            cap = (f"📊 Backtest {ticker}" + (" (DEMO)" if args.demo else "") + "\n\n"
+                   f"⏱ {p[0]}\n📉 {p[1]}\n🔁 {p[2]}\n✅ {p[3]}\n\n"
+                   "⚠️ Resultado pasado, no garantiza nada. Dinero ficticio.")
+            png = OUTDIR / f"backtest_{ticker}_{tf}{suffix}.png"
+            ok = notify.send_photo(png, cap) if png.exists() else notify.send_telegram(cap)
+            print("Telegram:", "enviado" if ok else "no enviado")
     return 0
 
 
