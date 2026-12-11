@@ -4,6 +4,11 @@ on:
   schedule:
     - cron: "30 22 * * 1-5"
   workflow_dispatch:
+    inputs:
+      test_telegram:
+        description: "Enviar mensaje de prueba a Telegram"
+        required: false
+        default: "false"
 
 permissions:
   contents: write
@@ -11,17 +16,22 @@ permissions:
 jobs:
   trade:
     runs-on: ubuntu-latest
+    env:
+      ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+      ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
+      ALPACA_SYMBOL: SPY
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: pip install -r requirements.txt
+      - name: Probar Telegram
+        if: ${{ github.event.inputs.test_telegram == 'true' }}
+        run: python notify.py --test
       - name: Ejecutar el bot
-        env:
-          ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
-          ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
-          ALPACA_SYMBOL: SPY
         run: python paper_trader.py
       - name: Guardar el estado
         run: |
