@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bot activo 15 min - SPY</title>
+<style>
+:root{--bg:#0b1220;--card:#151f33;--line:#24324a;--txt:#e6edf7;--mut:#8ba0bd;--up:#22c55e;--down:#ef4444;--warn:#f59e0b}
+*{box-sizing:border-box}
+body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;background:var(--bg);color:var(--txt);-webkit-font-smoothing:antialiased}
+main{max-width:720px;margin:0 auto;padding:18px 14px 40px}
+header h1{font-size:20px;margin:6px 0 2px}
+header .sub{margin:0 0 16px;color:var(--mut);font-size:13px}
+.hero{background:linear-gradient(135deg,#12213c,#0f1a2e);border:1px solid var(--line);border-radius:18px;padding:20px;margin-bottom:14px}
+.hero .label{color:var(--mut);font-size:12px;letter-spacing:.04em;text-transform:uppercase}
+.hero .value{font-size:38px;font-weight:700;margin:6px 0 2px;letter-spacing:-.02em}
+.hero .delta{font-size:15px;font-weight:600}
+.up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--mut)}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-bottom:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;margin-bottom:14px}
+.grid .card{margin-bottom:0}
+.k{color:var(--mut);font-size:12px;text-transform:uppercase;letter-spacing:.04em;margin-bottom:8px}
+.v{font-size:20px;font-weight:700}
+.hint{color:var(--mut);font-size:12px;margin-top:6px}
+.big-hint{font-size:15px;line-height:1.5;margin:0}
+.badge{display:inline-block;padding:5px 11px;border-radius:999px;font-size:13px;font-weight:700}
+.badge.cash{background:rgba(245,158,11,.15);color:var(--warn)}
+.badge.in{background:rgba(34,197,94,.15);color:var(--up)}
+table{width:100%;border-collapse:collapse;font-size:12px}
+th,td{text-align:left;padding:7px 5px;border-bottom:1px solid var(--line);vertical-align:top}
+th{color:var(--mut);font-weight:600}
+td.r,th.r{text-align:right}
+.muted{color:var(--mut);font-size:13px;margin:0}
+footer{margin-top:8px;color:var(--mut);font-size:12px;line-height:1.5}
+.warn{color:var(--warn)}
+svg{width:100%;height:auto;display:block}
+@media(max-width:380px){.grid{grid-template-columns:1fr}.hero .value{font-size:32px}table{font-size:11px}}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Bot activo 15 min</h1>
+    <p class="sub">SPY - EMA 9 / 21 - paper trading (dinero ficticio)</p>
+  </header>
+
+  <section class="hero">
+    <div class="label">Valor de la cartera</div>
+    <div class="value">$25,00</div>
+    <div class="delta flat">+0,00% desde el inicio</div>
+  </section>
+
+  <div class="grid">
+    <div class="card">
+      <div class="k">Estado</div>
+      <div class="v"><span class="badge cash">EN EFECTIVO</span></div>
+      <div class="hint">Todo en efectivo ($25,00)</div>
+    </div>
+    <div class="card">
+      <div class="k">Hoy</div>
+      <div class="v flat">+$0,00 (+0,00%)</div>
+      <div class="hint">0 operaciones hoy</div>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="k">Precio</div>
+      <div class="v">$705,85</div>
+      <div class="hint">EMA 9: $706,72</div>
+    </div>
+    <div class="card">
+      <div class="k">EMA 21</div>
+      <div class="v">$707,29</div>
+      <div class="hint">EMA9 < EMA21</div>
+    </div>
+  </div>
+
+  <section class="card">
+    <div class="k">Que hara</div>
+    <p class="big-hint">Comprara SPY si EMA9 esta por encima de EMA21. Vuelve a revisar cada 15 minutos.</p>
+  </section>
+
+  <section class="card">
+    <div class="k">Evolucion de la cartera</div>
+    <svg viewBox="0 0 640 160" role="img" aria-label="Evolucion de la cartera"><polygon points="14.0,146.0 14.0,146.0 626.0,146.0 626.0,146.0" fill="#22c55e" opacity="0.10"/><polyline points="14.0,146.0 626.0,146.0" fill="none" stroke="#22c55e" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/></svg>
+  </section>
+
+  <section class="card">
+    <div class="k">Ultimas operaciones</div>
+    <p class="muted">Todavia no hay operaciones. El bot comprara cuando se cumpla la senal.</p>
+  </section>
+
+  <footer>
+    <p>Actualizado: 2026-12-11 22:10 NY</p>
+    <p class="warn">Estrategia experimental de 15 minutos. Paper trading con dinero ficticio. No es asesoramiento financiero.</p>
+  </footer>
+</main>
+</body>
+</html>
