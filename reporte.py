@@ -24,11 +24,13 @@ import json
 import os
 from datetime import datetime
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 import requests
 
 HERE = Path(__file__).parent
+CO = ZoneInfo("America/Bogota")
 
 
 # ---------------------------------------------------------------------------
@@ -43,13 +45,55 @@ def money(value: float) -> str:
     return "$" + es_number(value)
 
 
+def money_cop(value: float) -> str:
+    return "$" + es_number(value, 0)
+
+
 def signed_money(value: float) -> str:
     sign = "+" if value >= 0 else "-"
     return sign + money(abs(value))
 
 
+def signed_money_cop(value: float) -> str:
+    sign = "+" if value >= 0 else "-"
+    return sign + money_cop(abs(value))
+
+
 def signed_pct(value: float) -> str:
     return f"{value * 100:+.2f}%".replace(".", ",")
+
+
+def now_co() -> datetime:
+    """Hora de Colombia. FORCE_NOW sirve para probar el formato."""
+    forced = os.environ.get("FORCE_NOW", "").strip()
+    if forced:
+        dt = datetime.fromisoformat(forced)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=CO)
+        return dt.astimezone(CO)
+    return datetime.now(CO)
+
+
+def usd_cop_rate() -> float:
+    """Tasa USD/COP para el mensaje. Si falla, usa 4.000."""
+    forced = os.environ.get("USD_COP", "").strip()
+    if forced:
+        try:
+            rate = float(forced)
+            if rate > 0:
+                return rate
+        except ValueError:
+            pass
+    try:
+        resp = requests.get("https://open.er-api.com/v6/latest/USD", timeout=8)
+        if resp.status_code == 200:
+            rate = float(resp.json().get("rates", {}).get("COP", 0) or 0)
+            if rate > 0:
+                return rate
+    except Exception as exc:
+        print(f"(sin tasa USD/COP: {exc})")
+    print("(usando tasa USD/COP de respaldo: 4.000)")
+    return 4000.0
 
 
 # ---------------------------------------------------------------------------
@@ -194,6 +238,7 @@ def alpaca_snapshot(symbol: str):
 def compute_metrics(state: dict, hist: pd.DataFrame, trades, snap=None) -> dict:
     last = hist.iloc[-1]
     value = float(last["valor_cartera"])
+    cash = float(state.get("cash", 0.0) or 0.0)
     starting_cash = float(state.get("starting_cash") or 100_000.0)
     total_pl = value - starting_cash
     total_pct = total_pl / starting_cash if starting_cash else 0.0
@@ -223,20 +268,27 @@ def compute_metrics(state: dict, hist: pd.DataFrame, trades, snap=None) -> dict:
                 avg_entry = amount / qty
                 unrealized = shares * price - amount
 
-    trade = None
+    buys_today = sells_today = 0.0
+    buy_count = sell_count = ops_today = 0
     if trades is not None and not trades.empty and "fecha" in trades.columns:
         today = trades[trades["fecha"] == last["fecha"]]
-        if not today.empty:
-            t = today.iloc[-1]
-            action = str(t.get("accion", "")).upper()
-            if action in ("COMPRA", "VENTA"):
-                trade = {"action": action, "amount": float(t.get("importe", 0.0) or 0.0)}
+        for _, row in today.iterrows():
+            action = str(row.get("accion", "")).upper()
+            amount = float(row.get("importe", 0.0) or 0.0)
+            if action.startswith("COMPRA"):
+                buys_today += amount
+                buy_count += 1
+            elif action.startswith("VENTA"):
+                sells_today += amount
+                sell_count += 1
+        ops_today = buy_count + sell_count
 
     # Si hay claves de Alpaca, usa la cuenta real de paper para el saldo y el P&L.
     if snap and snap.get("account"):
         acc = snap["account"]
         pos = snap.get("position")
         value = float(acc.get("equity", value) or value)
+        cash = float(acc.get("cash", cash) or cash)
         last_equity = float(acc.get("last_equity", 0.0) or 0.0)
         if last_equity > 0:
             daily_pl = value - last_equity
@@ -258,6 +310,7 @@ def compute_metrics(state: dict, hist: pd.DataFrame, trades, snap=None) -> dict:
     return {
         "last_date": last_date,
         "value": value,
+        "cash": cash,
         "starting_cash": starting_cash,
         "total_pl": total_pl,
         "total_pct": total_pct,
@@ -269,7 +322,11 @@ def compute_metrics(state: dict, hist: pd.DataFrame, trades, snap=None) -> dict:
         "invested": invested,
         "avg_entry": avg_entry,
         "unrealized": unrealized,
-        "trade": trade,
+        "buys_today": buys_today,
+        "sells_today": sells_today,
+        "buy_count": buy_count,
+        "sell_count": sell_count,
+        "ops_today": ops_today,
     }
 
 
@@ -374,17 +431,33 @@ def build_chart(symbol: str, broker: str, hist: pd.DataFrame,
 # Texto del mensaje
 # ---------------------------------------------------------------------------
 def build_caption(symbol: str, broker: str, m: dict) -> str:
+    now = now_co()
+    rate = usd_cop_rate()
+    signal_up = (m["price"] > m["sma_now"]) if m["sma_now"] else m["invested"]
+    signal_line = (
+        f"Señal: precio {money(m['price'])} "
+        f"{'>' if signal_up else '<'} media 200 {money(m['sma_now'])}"
+        if m["sma_now"] else
+        f"Señal: {'alcista' if signal_up else 'bajista'}"
+    )
     lines = [
         f"📊 {symbol} · {broker}",
-        f"📅 {m['last_date']}",
+        f"📅 {now.strftime('%Y-%m-%d · %I:%M %p')} (Colombia)",
         "",
         f"💼 Cartera: {money(m['value'])}",
+        f"💵 Efectivo: {money(m['cash'])}",
         f"📈 Total: {signed_money(m['total_pl'])} ({signed_pct(m['total_pct'])})",
         f"📉 Hoy: {signed_money(m['daily_pl'])} ({signed_pct(m['daily_pct'])})",
+        f"🇨🇴 En pesos: {money_cop(m['value'] * rate)} COP "
+        f"(total {signed_money_cop(m['total_pl'] * rate)} COP, "
+        f"hoy {signed_money_cop(m['daily_pl'] * rate)} COP)",
         "",
         f"Estado: {'INVERTIDO' if m['invested'] else 'EN EFECTIVO'}",
-        f"Señal: precio {money(m['price'])} "
-        f"{'>' if m['invested'] else '<'} media {money(m['sma_now'])}",
+        signal_line,
+        "",
+        f"🛒 Compró hoy: {money(m['buys_today'])} ({m['buy_count']})",
+        f"💰 Vendió hoy: {money(m['sells_today'])} ({m['sell_count']})",
+        f"🔁 Operaciones hoy: {m['ops_today']}",
     ]
     if m["shares"] > 0:
         lines += ["", f"📌 Posición: {es_number(m['shares'], 4)} acciones"]
@@ -395,10 +468,7 @@ def build_caption(symbol: str, broker: str, m: dict) -> str:
                 f"Entrada: {money(m['avg_entry'])} · "
                 f"P&L abierto: {signed_money(m['unrealized'])} ({signed_pct(upct)})"
             )
-    if m["trade"]:
-        emoji = "🟢" if m["trade"]["action"] == "COMPRA" else "🔴"
-        lines += ["", f"{emoji} {m['trade']['action']} hoy: "
-                      f"{money(m['trade']['amount'])}"]
+    lines += ["", "Paper trading (dinero ficticio)."]
     return "\n".join(lines)
 
 

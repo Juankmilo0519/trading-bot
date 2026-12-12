@@ -51,6 +51,7 @@ TRADES_FILE = HERE / "bot15_trades.csv"
 DASHBOARD_FILE = HERE / "bot15.html"
 
 NY = ZoneInfo("America/New_York")
+CO = ZoneInfo("America/Bogota")
 SYMBOL = os.environ.get("ALPACA_SYMBOL", "SPY").upper()
 FAST = int(os.environ.get("EMA_FAST", "9"))
 SLOW = int(os.environ.get("EMA_SLOW", "21"))
@@ -72,13 +73,44 @@ def money(value: float) -> str:
     return "$" + es_number(value)
 
 
+def money_cop(value: float) -> str:
+    return "$" + es_number(value, 0)
+
+
 def signed_money(value: float) -> str:
     sign = "+" if value >= 0 else "-"
     return sign + money(abs(value))
 
 
+def signed_money_cop(value: float) -> str:
+    sign = "+" if value >= 0 else "-"
+    return sign + money_cop(abs(value))
+
+
 def signed_pct(value: float) -> str:
     return f"{value * 100:+.2f}%".replace(".", ",")
+
+
+def usd_cop_rate() -> float:
+    """Tasa USD/COP para el mensaje. Si falla, usa 4.000."""
+    forced = os.environ.get("USD_COP", "").strip()
+    if forced:
+        try:
+            rate = float(forced)
+            if rate > 0:
+                return rate
+        except ValueError:
+            pass
+    try:
+        resp = requests.get("https://open.er-api.com/v6/latest/USD", timeout=8)
+        if resp.status_code == 200:
+            rate = float(resp.json().get("rates", {}).get("COP", 0) or 0)
+            if rate > 0:
+                return rate
+    except Exception as exc:
+        print(f"(sin tasa USD/COP: {exc})")
+    print("(usando tasa USD/COP de respaldo: 4.000)")
+    return 4000.0
 
 
 def now_ny() -> datetime:
@@ -848,9 +880,20 @@ def daily_metrics(state: dict, account: dict, position, ind: dict,
 
     trades = read_trades()
     today = now.date().isoformat()
-    ops_hoy = 0
+    buys_today = sells_today = 0.0
+    buy_count = sell_count = ops_hoy = 0
     if not trades.empty and "fecha" in trades.columns:
-        ops_hoy = int((trades["fecha"].astype(str) == today).sum())
+        day = trades[trades["fecha"].astype(str).str[:10] == today]
+        for _, row in day.iterrows():
+            action = str(row.get("accion", "")).upper()
+            amount = float(row.get("importe", 0.0) or 0.0)
+            if action.startswith("COMPRA"):
+                buys_today += amount
+                buy_count += 1
+            elif action.startswith("VENTA"):
+                sells_today += amount
+                sell_count += 1
+        ops_hoy = buy_count + sell_count
 
     return {
         "equity": equity,
@@ -863,6 +906,10 @@ def daily_metrics(state: dict, account: dict, position, ind: dict,
         "daily_pct": daily_pct,
         "entry_price": entry_price,
         "unrealized": unrealized,
+        "buys_today": buys_today,
+        "sells_today": sells_today,
+        "buy_count": buy_count,
+        "sell_count": sell_count,
         "ops_hoy": ops_hoy,
     }
 
@@ -877,18 +924,27 @@ def send_daily_report(state: dict, account: dict, position, ind: dict,
     hist = read_portfolio()
     png = build_chart(hist, bars, m["starting_cash"])
 
+    now_co = now.astimezone(CO)
+    rate = usd_cop_rate()
     lines = [
-        f"⚡ Bot activo 15 min · {SYMBOL}",
-        f"📅 {now.date().isoformat()}",
+        f"📊 {SYMBOL} · Alpaca paper",
+        f"📅 {now_co.strftime('%Y-%m-%d · %I:%M %p')} (Colombia)",
         "",
         f"💼 Cartera: {money(m['equity'])}",
+        f"💵 Efectivo: {money(m['cash'])}",
         f"📈 Total: {signed_money(m['total_pl'])} ({signed_pct(m['total_pct'])})",
         f"📉 Hoy: {signed_money(m['daily_pl'])} ({signed_pct(m['daily_pct'])})",
+        f"🇨🇴 En pesos: {money_cop(m['equity'] * rate)} COP "
+        f"(total {signed_money_cop(m['total_pl'] * rate)} COP, "
+        f"hoy {signed_money_cop(m['daily_pl'] * rate)} COP)",
         "",
         f"Estado: {'INVERTIDO' if m['qty'] > 0 else 'EN EFECTIVO'}",
-        f"EMA{FAST}: {money(ind['fast'])} {'>' if ind['signal'] else '<'} "
-        f"EMA{SLOW}: {money(ind['slow'])}",
-        f"Operaciones hoy: {m['ops_hoy']}",
+        f"Señal: EMA {FAST} {money(ind['fast'])} "
+        f"{'>' if ind['signal'] else '<'} EMA {SLOW} {money(ind['slow'])}",
+        "",
+        f"🛒 Compró hoy: {money(m['buys_today'])} ({m['buy_count']})",
+        f"💰 Vendió hoy: {money(m['sells_today'])} ({m['sell_count']})",
+        f"🔁 Operaciones hoy: {m['ops_hoy']}",
     ]
     if m["qty"] > 0:
         lines += ["", f"📌 Posición: {es_number(m['qty'], 4)} acciones"]
@@ -896,6 +952,7 @@ def send_daily_report(state: dict, account: dict, position, ind: dict,
             lines.append(f"Entrada: {money(m['entry_price'])}")
         if m["unrealized"] is not None:
             lines.append(f"P&L abierto: {signed_money(m['unrealized'])}")
+    lines += ["", "Paper trading (dinero ficticio)."]
     caption = "\n".join(lines)
 
     print("\n===== REPORTE 15 MIN =====")
