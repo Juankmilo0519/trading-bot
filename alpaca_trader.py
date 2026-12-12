@@ -14,10 +14,12 @@ Variables de entorno:
     ALPACA_SECRET_KEY    secreto de la cuenta paper
     ALPACA_SYMBOL        simbolo a operar (por defecto SPY)
     ALPACA_BASE_URL      por defecto https://paper-api.alpaca.markets
+    STARTING_CASH        capital inicial para calcular el P&L (ej. 25)
 """
 
 import json
 import os
+from datetime import datetime, timezone
 from pathlib import Path
 
 import requests
@@ -85,6 +87,44 @@ def place_order(payload: dict) -> dict:
     return api("POST", "/v2/orders", json=payload)
 
 
+def get_clock() -> dict:
+    """Reloj de Alpaca: dice si el mercado esta abierto y a que hora cierra."""
+    try:
+        return api("GET", "/v2/clock")
+    except Exception as exc:
+        print(f"No pude leer el reloj de Alpaca: {exc}")
+        return {}
+
+
+def market_has_session(date_iso: str) -> bool | None:
+    """True si hubo mercado ese dia. None si no se pudo comprobar."""
+    try:
+        data = api("GET", "/v2/calendar", params={"start": date_iso, "end": date_iso})
+        return bool(data)
+    except Exception as exc:
+        print(f"No pude leer el calendario de Alpaca: {exc}")
+        return None
+
+
+def archive_old_history(reason: str) -> None:
+    """Guarda el historial viejo cuando la cuenta paper se resetea.
+
+    Asi la grafica no muestra un salto enorme entre el capital viejo
+    (por ejemplo 100.000 USD) y el capital nuevo (25 USD).
+    """
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
+    for path in (ALPACA_PORTFOLIO, ALPACA_TRADES):
+        if not path.exists():
+            continue
+        target = path.with_name(f"{path.stem}_viejo_{stamp}{path.suffix}")
+        try:
+            path.rename(target)
+            print(f"Historial viejo archivado: {target.name}")
+        except OSError as exc:
+            print(f"No pude archivar {path.name}: {exc}")
+    print(f"Motivo del reinicio: {reason}")
+
+
 # ---------------------------------------------------------------------------
 # Programa principal
 # ---------------------------------------------------------------------------
@@ -105,6 +145,21 @@ def main() -> None:
     local.DASHBOARD_FILE = HERE / "index.html"
 
     print(f"Conectado a Alpaca PAPER ({_base_url()}) para {symbol}")
+
+    # El bot diario decide DESPUES del cierre y deja la orden para la
+    # proxima apertura. Si el mercado esta abierto, no opera ahora.
+    clock = get_clock()
+    if clock.get("is_open"):
+        print("El mercado esta abierto. El bot diario espera al cierre; no opero ahora.")
+        return
+
+    # Respetar feriados y fines de semana: si hoy no hubo mercado, no hay nada
+    # que decidir (la ultima vela sigue siendo la del dia anterior).
+    today = datetime.now(timezone.utc).date().isoformat()
+    session = market_has_session(today)
+    if session is False:
+        print(f"Hoy {today} no hubo mercado (feriado o fin de semana). No opero.")
+        return
 
     # 1) Senal de la estrategia (mismos datos y regla que el resto del bot)
     df = local.download(symbol)
@@ -134,7 +189,34 @@ def main() -> None:
         except json.JSONDecodeError:
             previous = {}
 
-    starting_cash = float(previous.get("starting_cash") or equity or local.STARTING_CASH)
+    old_start = float(previous.get("starting_cash") or 0)
+    configured_start = float(os.environ.get("STARTING_CASH", "0") or 0)
+
+    # Seguro: si la cuenta tiene mucho mas dinero del configurado, es
+    # probable que sea la cuenta equivocada o que falte resetearla.
+    if configured_start > 0 and equity > configured_start * 100:
+        raise SystemExit(
+            f"La cuenta paper diaria tiene ${equity:,.2f} pero STARTING_CASH "
+            f"es ${configured_start:,.2f}. Resetea la cuenta paper o corrige "
+            f"STARTING_CASH. No opero para evitar comprar demasiado."
+        )
+
+    if configured_start > 0:
+        starting_cash = configured_start
+    else:
+        starting_cash = float(previous.get("starting_cash") or equity or local.STARTING_CASH)
+
+    # Si la cuenta paper se reinicio (por ejemplo de 100.000 a 25 USD),
+    # el historial viejo ya no sirve: archivarlo para que la grafica no
+    # muestre un salto gigante y para que el P&L empiece de nuevo.
+    reset_detected = qty == 0 and old_start > 0 and equity < old_start * 0.10
+    if reset_detected:
+        if configured_start <= 0:
+            starting_cash = equity
+        archive_old_history(
+            f"cuenta reiniciada: {old_start:.2f} -> {equity:.2f}"
+        )
+
     already_ran_today = previous.get("last_date") == last_date
 
     # 3) Decidir y (si toca) enviar la orden
