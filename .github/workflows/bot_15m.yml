@@ -1,0 +1,71 @@
+name: Bot activo 15 min
+
+# Revisa cada 15 minutos, todos los dias.
+# El propio bot pregunta a Alpaca si el mercado esta abierto:
+#   - Si esta abierto, puede comprar/vender.
+#   - Si esta cerrado, sigue encendido, manda un aviso por la manana,
+#     el reporte del cierre y actualiza el panel. Nunca opera en cerrado.
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bot-activo-15m
+  cancel-in-progress: false
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # Cuenta PAPER NUEVA, solo para este bot.
+      # Nunca uses aqui las claves del bot diario.
+      ALPACA_API_KEY: ${{ secrets.ALPACA_15M_API_KEY }}
+      ALPACA_SECRET_KEY: ${{ secrets.ALPACA_15M_SECRET_KEY }}
+      ALPACA_SYMBOL: SPY
+      ALPACA_BASE_URL: https://paper-api.alpaca.markets
+      ALPACA_DATA_URL: https://data.alpaca.markets
+      ALPACA_FEED: iex
+      # Capital ficticio del bot activo: 100.000 pesos colombianos ~= 25 USD.
+      STARTING_CASH: "25"
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - name: Descargar el repositorio
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Preparar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Ejecutar bot de 15 minutos
+        run: python bot_15m.py
+
+      - name: Guardar estado del bot
+        run: |
+          git config user.name "bot-15m"
+          git config user.email "bot-15m@users.noreply.github.com"
+          for f in bot15_state.json bot15_portfolio.csv bot15_trades.csv bot15.html; do
+            if [ -f "$f" ]; then
+              git add "$f"
+            fi
+          done
+          if git diff --staged --quiet; then
+            echo "Sin cambios para guardar."
+          else
+            git commit -m "bot 15m $(date -u +'%Y-%m-%d %H:%M UTC')"
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
+            git push
+          fi

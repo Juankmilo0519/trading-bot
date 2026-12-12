@@ -1,17 +1,17 @@
-name: Paper intradia (cada hora)
+name: Paper trading diario
 
 on:
   schedule:
-    # Minuto 35 de cada hora, 14:00-21:00 UTC, lunes a viernes.
-    - cron: "35 14-21 * * 1-5"
+    # 22:30 UTC = 5:30 pm Colombia (invierno NY), despues del cierre.
+    - cron: "30 22 * * 1-5"
   workflow_dispatch:
     inputs:
-      dry_run:
-        description: "true = solo calcular y mostrar, sin enviar ordenes"
+      test_telegram:
+        description: "Enviar mensaje de prueba a Telegram"
         required: false
         default: "false"
-      test_trade:
-        description: "true = operacion de PRUEBA: compra y vende enseguida una cantidad pequena (paper)"
+      prueba_rapida:
+        description: "Prueba rapida: ultimos 12 meses + resumen por Telegram"
         required: false
         default: "false"
 
@@ -19,33 +19,27 @@ permissions:
   contents: write
 
 concurrency:
-  group: paper-intradia
+  group: paper-diario
   cancel-in-progress: false
 
 jobs:
   trade:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     env:
       ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
       ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
       ALPACA_SYMBOL: SPY
-      TIMEFRAME: 1h
-      FAST: "20"
-      SLOW: "50"
-      BAND: "0.001"
-      STOP_LOSS: "0.02"
-      MAX_TRADES_PER_DAY: "4"
-      DRY_RUN: ${{ inputs.dry_run }}
-      TEST_TRADE: ${{ inputs.test_trade }}
-      USD_COP_RATE: ${{ vars.USD_COP_RATE }}
-      CAPITAL_COP: "100000"
+      ALPACA_BASE_URL: https://paper-api.alpaca.markets
+      # Capital ficticio del bot diario: 25 USD (~100.000 COP).
+      STARTING_CASH: "25"
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-      REPORT_FORCE: ${{ github.event_name == 'workflow_dispatch' }}
     steps:
       - name: Descargar el repositorio
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Instalar Python
         uses: actions/setup-python@v5
@@ -55,22 +49,34 @@ jobs:
       - name: Instalar librerias
         run: pip install -r requirements.txt
 
-      - name: Ejecutar el bot
-        run: python intraday_trader.py
+      - name: Probar Telegram
+        if: ${{ github.event.inputs.test_telegram == 'true' }}
+        run: python notify.py --test
 
-      - name: Enviar reporte a Telegram
-        continue-on-error: true
-        run: python reporte_intradia.py
+      - name: Prueba rapida (opcional)
+        if: ${{ github.event.inputs.prueba_rapida == 'true' }}
+        run: python prueba_rapida.py --months 12 --telegram
 
-      - name: Guardar estado en el repositorio
+      - name: Ejecutar el bot diario
+        if: ${{ github.event.inputs.prueba_rapida != 'true' }}
+        run: python alpaca_trader.py
+
+      - name: Guardar el estado en el repositorio
         run: |
-          git config user.name "intradia-bot"
-          git config user.email "intradia-bot@users.noreply.github.com"
-          git add datos panel_intradia.html 2>/dev/null || true
+          git config user.name "paper-bot"
+          git config user.email "paper-bot@users.noreply.github.com"
+          for f in alpaca_state.json alpaca_portfolio.csv alpaca_trades.csv index.html; do
+            if [ -e "$f" ]; then
+              git add "$f"
+            else
+              # Si el bot archivo/borro un CSV viejo, guardar tambien la eliminacion.
+              git rm --cached --ignore-unmatch "$f" >/dev/null 2>&1 || true
+            fi
+          done
           if git diff --staged --quiet; then
-            echo "Sin cambios."
+            echo "Sin cambios hoy."
           else
-            git commit -m "Paper intradia $(date -u +%Y-%m-%d_%H:%M)"
-            git pull --rebase --autostash
+            git commit -m "Paper trading diario $(date -u +'%Y-%m-%d')"
+            git pull --rebase --autostash origin "${GITHUB_REF_NAME}" || true
             git push
           fi

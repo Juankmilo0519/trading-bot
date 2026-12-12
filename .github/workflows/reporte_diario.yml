@@ -1,38 +1,27 @@
-name: Backtest intradia
+name: Reporte diario
 
 on:
+  schedule:
+    # 23:00 UTC = 6:00 pm Colombia, 30 min despues del bot diario.
+    - cron: "0 23 * * 1-5"
   workflow_dispatch:
-    inputs:
-      ticker:
-        description: "Simbolo (ej. SPY, QQQ)"
-        required: false
-        default: "SPY"
-      fast:
-        description: "EMA rapida"
-        required: false
-        default: "20"
-      slow:
-        description: "EMA lenta"
-        required: false
-        default: "50"
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
-  group: backtest-intradia
+  group: reporte-diario
   cancel-in-progress: false
 
 jobs:
-  backtest:
+  reporte:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      TICKER: ${{ inputs.ticker }}
-      FAST: ${{ inputs.fast }}
-      SLOW: ${{ inputs.slow }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      ALPACA_API_KEY: ${{ secrets.ALPACA_API_KEY }}
+      ALPACA_SECRET_KEY: ${{ secrets.ALPACA_SECRET_KEY }}
     steps:
       - name: Descargar el repositorio
         uses: actions/checkout@v4
@@ -45,18 +34,5 @@ jobs:
       - name: Instalar librerias
         run: pip install -r requirements.txt
 
-      - name: Ejecutar backtest (1 hora y 15 minutos)
-        run: python backtest_intradia.py --timeframe both --ticker "${TICKER:-SPY}" --fast "${FAST:-20}" --slow "${SLOW:-50}" --telegram
-
-      - name: Guardar resultados en el repositorio
-        run: |
-          git config user.name "intradia-bot"
-          git config user.email "intradia-bot@users.noreply.github.com"
-          git add resultados
-          if git diff --staged --quiet; then
-            echo "Sin cambios."
-          else
-            git commit -m "Backtest intradia $(date -u +%Y-%m-%d_%H:%M)"
-            git pull --rebase --autostash
-            git push
-          fi
+      - name: Enviar grafica, resultados y panel
+        run: python reporte.py
