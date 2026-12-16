@@ -1,9 +1,9 @@
 {
   "ticker": "SPY",
   "starting_cash": 25.0,
-  "last_signal": 0,
-  "last_date": "2026-12-15",
-  "last_report_date": "2026-12-15",
+  "last_signal": 1,
+  "last_date": "2026-12-16",
+  "last_report_date": "2026-12-16",
   "last_heartbeat_date": null,
   "entry_price": null,
   "entry_time": null,
