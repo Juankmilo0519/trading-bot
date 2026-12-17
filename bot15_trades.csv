@@ -1,0 +1,2 @@
+fecha,hora,ticker,accion,precio,acciones,importe,coste,motivo,pnl
+2026-12-17,10:29,SPY,COMPRA,711.588,0.033362,23.75,0.0,EMA9 > EMA21,
