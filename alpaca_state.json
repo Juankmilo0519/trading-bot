@@ -2,7 +2,7 @@
   "ticker": "SPY",
   "cash": 25.0,
   "shares": 0.0,
-  "last_signal": 0,
-  "last_date": "2026-12-21",
+  "last_signal": 1,
+  "last_date": "2026-12-23",
   "starting_cash": 25.0
 }
