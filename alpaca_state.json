@@ -1,8 +1,8 @@
 {
   "ticker": "SPY",
-  "cash": 25.0,
-  "shares": 0.0,
+  "cash": 0.25,
+  "shares": 0.033584926,
   "last_signal": 1,
-  "last_date": "2026-12-23",
+  "last_date": "2026-12-28",
   "starting_cash": 25.0
 }
